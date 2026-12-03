@@ -329,6 +329,19 @@ a.func:hover{color:var(--texto);background:color-mix(in srgb,var(--acento-suave)
 .accion-fija .btn-pri{background:var(--c,var(--boton))}
 
 /* Franjas (pendientes, recordatorios) */
+.franja-ico{position:relative;display:flex;margin:4px 10px 0 0;flex-shrink:0}
+.franja-num{position:absolute;top:-9px;right:-11px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--pend-texto);color:var(--pend-fondo);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.razon-temas{font-size:12.5px;margin-top:2px;color:var(--pend-texto)}.razon-temas i{color:var(--texto-2)}
+.temas-ctrl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--texto-2);margin-bottom:10px}
+.temas-ctrl .stp{display:inline-flex;align-items:center;border:1px solid var(--borde-campo);border-radius:999px;overflow:hidden}
+.temas-ctrl .stp button{background:none;border:0;color:var(--acento);font-size:20px;font-weight:700;width:40px;min-height:36px}
+.temas-ctrl .stp button:disabled{opacity:.3}
+.temas-ctrl .stp b{min-width:28px;text-align:center;color:var(--texto);font-size:16px}
+.guia-temas{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:var(--pend-fondo);color:var(--pend-fuerte);font-size:14.5px;font-weight:600}
+.campo-faltan label{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.campo-faltan .faltan{margin-left:auto;font-size:12.5px;font-weight:600;color:var(--pend-texto)}
+.campo-faltan textarea{border:2px solid var(--pend-texto);box-shadow:0 0 0 4px color-mix(in srgb,var(--pend-texto) 18%,transparent);min-height:140px}
+.sin-temas{margin-left:8px}
 .franja{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;background:var(--pend-fondo);border:0;text-align:left;width:100%;text-decoration:none;color:var(--pend-fuerte)}
 .franja:hover{color:var(--pend-fuerte)}
 .franja-t{font-weight:600;font-size:15px;color:var(--pend-fuerte)}
@@ -722,7 +735,7 @@ mark.cmp-fuera{background:rgba(232,133,122,.32);color:inherit;border-radius:3px;
    NOMBRE VISIBLE DE LA APP — cambiarlo aquí cambia toda la interfaz.
    (La base de datos y la caché usan nombres internos que no cambian.)
    ===================================================================== */
-const APP = { nombre: 'Mentor', version: '3.53 · fase 3' };
+const APP = { nombre: 'Mentor', version: '3.54 · fase 3' };
 
 /* Internos: NO cambiar, los datos del celular dependen de ellos */
 const DB_NOMBRE = 'junta-app';
@@ -971,7 +984,7 @@ async function lote({poner={}, quitar={}, vaciar=[]}){
    lo que se guarda en una avisa a la otra, que vuelve a leer los datos y se repinta sola */
 const CANAL_DATOS = 'BroadcastChannel' in window ? new BroadcastChannel('mentor-datos') : null;
 let DATOS_VIEJOS = false, DIA_PINTADO = '';
-const VISTAS_LECTURA = ['inicio','personas','empresa','persona','proyectos','proyecto','pendientes','junta','comite','calendario'];
+const VISTAS_LECTURA = ['temas', 'inicio','personas','empresa','persona','proyectos','proyecto','pendientes','junta','comite','calendario'];
 async function refrescarDatos(){
   DATOS_VIEJOS = false;
   try { await cargarTodo(); } catch (_) { return; }
@@ -1531,7 +1544,7 @@ const VISTAS = {
   'empresa-form': vistaEmpresaForm, 'persona-form': vistaPersonaForm, cargo: vistaCargo, compartido: vistaCompartido,
   personas: vistaPersonas, pendientes: vistaPendientes, ajustes: vistaAjustes, importar: vistaImportar,
   proyectos: vistaProyectos, proyecto: vistaProyecto, 'proyecto-form': vistaProyectoForm,
-  hito: vistaHito, papel: vistaPapel, compromiso: vistaCompromiso, junta: vistaJunta, 'junta-form': vistaJuntaForm, comite: vistaComite, programar: vistaProgramar, calendario: vistaCalendario, mapa: vistaMapa
+  hito: vistaHito, papel: vistaPapel, compromiso: vistaCompromiso, junta: vistaJunta, 'junta-form': vistaJuntaForm, comite: vistaComite, programar: vistaProgramar, calendario: vistaCalendario, mapa: vistaMapa, temas: vistaTemas
 };
 function render(){
   if (bloqueada) return;
@@ -1944,17 +1957,85 @@ function franjaEnfriando(){
   const {e, p} = frias[0], meses = Math.max(3, Math.round((Date.now() - fechaD(p.ult).getTime()) / (30 * 864e5)));
   return `<a class="franja" href="#/empresa/${e.id}">${I.info}<span class="col"><span class="franja-t">Se está enfriando: ${esc(e.nombre)}</span><span class="franja-s">Hace ${meses} meses no registra nada${frias.length > 1 ? ` · y ${plural(frias.length - 1, 'entidad más', 'entidades más')}` : ''}.</span></span></a>`;
 }
+/* 3.54 · Temas por completar: reuniones ya terminadas (aunque sea de hoy) cuyos temas tratados están vacíos,
+   son muy cortos (menos de N palabras, N variable) o son solo la agenda que se escribió antes de la reunión. */
+const TEMAS_MESES = [3, 6, 12, 0];   /* 0 = todas */
+const temasMin = () => { const v = +S.cfg.temasMin; return v >= 1 && v <= 30 ? v : 7; };
+const temasMeses = () => TEMAS_MESES.includes(+S.cfg.temasMeses) ? +S.cfg.temasMeses : 6;
+const palabrasTemas = r => (r.temas || []).join(' ').split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+function inicioReunion(r){ const d = fechaD(r.fecha); if (r.hora) { const [h, m] = r.hora.split(':').map(Number); d.setHours(h, m, 0, 0); } return d; }
+/* Fin: la hora de fin, o una hora después del inicio; sin hora, se da por terminada a las 5:00 p. m. de ese día */
+function finReunion(r){
+  if (!r.hora) { const d = fechaD(r.fecha); d.setHours(17, 0, 0, 0); return d; }
+  return new Date(inicioReunion(r).getTime() + (r.horaFin ? minutosEntre(r.hora, r.horaFin) : 60) * 6e4);
+}
+function faltanTemas(r){
+  if (r.sinTemas || r.asisti === false || !r.fecha) return null;
+  if (finReunion(r) > new Date()) return null;
+  const meses = temasMeses(); if (meses) { const lim = new Date(); lim.setHours(0, 0, 0, 0); lim.setMonth(lim.getMonth() - meses); if (fechaD(r.fecha) < lim) return null; }
+  const n = palabrasTemas(r), ult = r.editada || r.creada;
+  const agenda = n > 0 && !!ult && new Date(ult) < inicioReunion(r);   /* escrito antes de empezar y no se volvió a tocar: es la agenda */
+  if (n >= temasMin() && !agenda) return null;
+  return {n, agenda};
+}
+const temasPendientes = () => reunionesVivas().filter(faltanTemas).sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.hora || '').localeCompare(a.hora || ''));
+const nombreMezclado = r => { if (esSuelta(r)) return r.asunto || 'Reunión'; const nom = nombreTipoJunta(r); return !r.comiteId && !esAsamblea(r) && !/^junta/i.test(nom) ? 'Junta ' + nom.toLowerCase() : nom; };
+const I_LAPIZ = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--pend-texto)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+let TEMAS_SESION = null;   /* la lista con la que se empezó a completar, para "1 de 4" y "Guardar y seguir" */
+function franjaTemas(){
+  const n = temasPendientes().length; if (!n) return '';
+  return `<div class="sec" id="temas-fr" style="padding-top:16px"><a class="franja" href="#/temas"><span class="franja-ico">${I_LAPIZ}<b class="franja-num">${n}</b></span><span class="col" style="flex:1"><span class="franja-t">${plural(n, 'reunión sin temas tratados', 'reuniones sin temas tratados')}</span><span class="franja-s">Complételas mientras las recuerda</span></span>${I.chev}</a></div>`;
+}
+function razonTemas(r){
+  const f = faltanTemas(r); if (!f) return '';
+  if (!f.n) return '<span class="razon-temas">Sin temas</span>';
+  const txt = (r.temas || []).join(' · '), corto = txt.length > 60 ? txt.slice(0, 58) + '…' : txt;
+  return `<span class="razon-temas">${f.agenda ? 'Solo tiene la agenda' : 'Solo ' + plural(f.n, 'palabra')}: <i>“${esc(corto)}”</i></span>`;
+}
+function controlesTemas(){
+  const min = temasMin(), m = temasMeses();
+  return `<div class="temas-ctrl"><span>Cuenta como vacía si tiene menos de</span><span class="stp"><button type="button" data-action="temas-min" data-d="-1" aria-label="Menos palabras"${min <= 1 ? ' disabled' : ''}>−</button><b aria-live="polite">${min}</b><button type="button" data-action="temas-min" data-d="1" aria-label="Más palabras"${min >= 30 ? ' disabled' : ''}>+</button></span><span>palabras</span></div>
+    <div class="temas-ctrl"><span>Revisar</span><span class="chips" style="gap:6px">${TEMAS_MESES.map(k => `<button type="button" class="chip${k === m ? ' sel' : ''}" data-action="temas-meses" data-v="${k}" aria-pressed="${k === m}">${k ? 'Últimos ' + k + ' meses' : 'Todas'}</button>`).join('')}</span></div>`;
+}
+function vistaTemas(){
+  const lista = temasPendientes(); TEMAS_SESION = lista.map(r => r.id);
+  const grupos = []; lista.forEach(r => { const k = r.fecha.slice(0, 7); let g = grupos.find(x => x.k === k); if (!g) grupos.push(g = {k, rs:[]}); g.rs.push(r); });
+  const nomMes = k => capitalizar(fechaD(k + '-01').toLocaleDateString('es-CO', {month:'long', year: k.slice(0, 4) === hoyISO().slice(0, 4) ? undefined : 'numeric'}));
+  const fila = r => { const e = empresa(r.empresaId), hoyEs = r.fecha === hoyISO();
+    return `<a class="fila" href="#/junta-form/${r.id}?completar=1" style="--c:${cv(e.color)}"><span class="punto-emp" aria-hidden="true"></span><span class="col"><span class="nom">${esc(nombreMezclado(r))} · ${hoyEs ? 'hoy' + (r.hora ? ' ' + esc(horaTexto(r.hora)) : '') : esc(fechaCorta(r.fecha))}</span><span class="sub">${esc(e.nombre)}</span>${razonTemas(r)}</span>${I.chev}</a>`; };
+  const m = temasMeses();
+  pintar(`<div class="pagina" style="padding-bottom:calc(40px + env(safe-area-inset-bottom))">
+    <div class="ini-top" style="padding-top:calc(12px + env(safe-area-inset-top))">${linkVolver('Entidades', '#/inicio')}<h1 class="serif t30">Temas por completar</h1>
+      <p class="ayuda" style="margin:0">${lista.length ? 'Toque una para abrirla en “Temas tratados”. Al guardar pasa a la siguiente.' : ''}</p></div>
+    <div class="sec">${controlesTemas()}</div>
+    ${lista.length ? grupos.map(g => `<div class="sec"><h2 class="sec-titulo">${esc(nomMes(g.k))}</h2><div class="tarjeta col" style="gap:0">${g.rs.map(fila).join('')}</div></div>`).join('')
+      : `<div class="sec"><p class="tarjeta vacio">¡Al día! ${m ? `Todas las reuniones de los últimos ${m} meses` : 'Todas las reuniones'} tienen sus temas tratados.</p></div>`}
+    ${lista.length ? '<p class="ayuda" style="margin:16px 4px 0">Si en una no hubo nada que anotar (se canceló, por ejemplo), ábrala y toque “No hubo temas que anotar”: no vuelve a salir. Las reuniones marcadas “No asistí” no cuentan.</p>' : ''}
+  </div>`);
+}
+/* Después de guardar, saltar o marcar una: la siguiente de la lista que todavía falte */
+function siguienteTemas(id){
+  const ids = TEMAS_SESION && TEMAS_SESION.length ? TEMAS_SESION : temasPendientes().map(r => r.id);
+  const i = ids.indexOf(id), resto = [...ids.slice(i + 1), ...ids.slice(0, Math.max(0, i))];
+  const sig = resto.find(x => x !== id && reunion(x) && faltanTemas(reunion(x)));
+  FJ = null;
+  if (sig) { reemplazar('#/junta-form/' + sig + '?completar=1'); return; }
+  TEMAS_SESION = null;
+  const quedan = temasPendientes().length;
+  if (quedan) { aviso(`Quedan ${plural(quedan, 'reunión', 'reuniones')} por completar`); reemplazar('#/temas'); }
+  else { aviso('¡Al día! Todas las reuniones tienen sus temas'); reemplazar('#/inicio'); }
+}
 function tarjetaEmpresa(e){
   const t = tipo(e.vinculoId), junta = esJunta(e), {nJunta, nFunc, hay} = conteos(e);
   let linea = tipoTarjeta(t);
   if (junta) linea += hay ? ` · ${plural(nJunta,'persona')} · ${plural(nFunc,'funcionario')}` : ' · sin personas registradas';
   else linea += hay ? ` · ${plural(nFunc,'funcionario')}` : ' · sin personas registradas';
-  const ult = ultimoContacto(e), pend = pendientesEmpresa(e.id);
+  const ult = ultimoContacto(e), pend = pendientesEmpresa(e.id), nt = juntasEntidad(e.id).filter(faltanTemas).length;
   return `<div class="emp-card${junta ? '' : ' punteada'}" data-go="#/empresa/${e.id}" role="link" tabindex="0" aria-label="${esc(e.nombre)}">
     <div class="emp-top"><span class="emp-nom-fila"><button type="button" class="circulo" style="background:${cv(e.color)}" data-action="color" data-id="${e.id}" aria-label="Cambiar color de ${esc(e.nombre)}"></button><span class="emp-nombre">${esc(e.nombre)}</span></span>${pildoraPart(e)}</div>
     <span class="emp-linea">${esc(linea)}</span>
     ${verPulso() ? bloquePulso('empresa', e.id) : ''}
-    <div class="emp-pie"><span>${juntasEntidad(e.id).some(juntaHoy) ? capitalizar(palabraOrgano(juntasEntidad(e.id).find(juntaHoy))) + ' hoy' : proximaJunta(e.id) ? rotuloProxima(proximaJunta(e.id)) + fechaCorta(proximaJunta(e.id).fecha) : ult ? 'Último contacto: ' + fechaCorta(ult) : '<span class="t2">Sin contacto registrado</span>'}</span>${pend ? `<span class="pend">${plural(pend,'pendiente')}</span>` : '<span class="t2">Sin pendientes</span>'}</div>
+    <div class="emp-pie"><span>${juntasEntidad(e.id).some(juntaHoy) ? capitalizar(palabraOrgano(juntasEntidad(e.id).find(juntaHoy))) + ' hoy' : proximaJunta(e.id) ? rotuloProxima(proximaJunta(e.id)) + fechaCorta(proximaJunta(e.id).fecha) : ult ? 'Último contacto: ' + fechaCorta(ult) : '<span class="t2">Sin contacto registrado</span>'}</span>${pend ? `<span class="pend">${plural(pend,'pendiente')}</span>` : nt ? '' : '<span class="t2">Sin pendientes</span>'}${nt ? `<span class="pend sin-temas">${nt} sin temas</span>` : ''}</div>
   </div>`;
 }
 function filaPersonaBusq(p, c){
@@ -1976,13 +2057,14 @@ function vistaInicio(){
       ${franjaBorrador()}${franjaPendientes()}${franjaRespaldo()}${franjaEnfriando()}${franjaConvertir()}${franjaCumples()}${franjaIOS()}
     </div>
     ${seccionProximas()}
+    ${franjaTemas()}
     <div class="sec" style="padding-top:24px">
       <div class="sec-fila"><h2 class="sec-titulo">Mis entidades</h2>${botonOrden('empresa')}</div>
       <div class="filtros" role="group" aria-label="Filtrar entidades">${f('todas','Todas',act.length)}${f('junta','Con junta',nJ)}${f('sinjunta','Sin junta',act.length - nJ)}<button type="button" class="filtro btn-orden${verPulso() ? ' on' : ''}" style="margin-left:0" data-action="pulso-ver" aria-pressed="${verPulso()}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Pulso</button></div>
       <div id="lista" class="col" style="gap:12px"></div>
     </div>
   </div>${fab('#/empresa-form','Agregar entidad')}${nav('inicio')}`);
-  const prox = () => { const x = $('#prox'); if (x) x.hidden = !!BUSQUEDA.trim(); };
+  const prox = () => { ['#prox', '#temas-fr'].forEach(k => { const x = $(k); if (x) x.hidden = !!BUSQUEDA.trim(); }); };
   $('#buscar').addEventListener('input', e => { BUSQUEDA = e.target.value; prox(); pintarLista(); });
   prox(); pintarLista();
 }
@@ -3818,9 +3900,12 @@ function vistaJuntaForm(id, q){
   const proysF = [...S.proyectos.filter(p => !p.archivado || p.id === FJ.proyectoId)].sort((a,b) => (entidadesProyecto(b.id).some(x => x.id === e.id) - entidadesProyecto(a.id).some(x => x.id === e.id)) || compararTexto(a.nombre, b.nombre));
   const chip = (accion, v, txt, sel) => `<button type="button" class="chip${sel ? ' sel' : ''}" data-action="${accion}" data-v="${esc(v)}" aria-pressed="${sel}">${esc(txt)}</button>`;
   const gente = [...asistentesJunta({asistentes:FJ.asistentes}), ...FJ.invitados.map(x => persona(x.id)).filter(Boolean)];
-  pintar(`<form class="form" id="f-junta" novalidate style="--c:${cv(e.color)}">
-    <div class="form-cab"><button type="button" class="volver" data-action="volver" data-a="${nueva ? (FJ.desdeProy ? '#/proyecto/' + FJ.desdeProy : '#/empresa/' + e.id) : '#/junta/' + FJ._para}">Cancelar</button><span class="tit">${asam ? (nueva ? (q.prox ? 'Programar asamblea' : 'Nueva asamblea') : 'Editar asamblea') : suelta || perio ? (nueva ? (q.prox ? 'Programar reunión' : 'Nueva reunión') : 'Editar reunión') : nueva ? (q.prox ? (enComite ? 'Programar comité' : 'Programar junta') : (enComite ? 'Nueva reunión de comité' : 'Nueva junta')) : (enComite ? 'Editar reunión de comité' : 'Editar junta')}</span><span class="hueco"></span></div>
+  /* 3.54 · Completando temas: aviso "1 de 4", el campo resaltado y "Guardar y seguir" */
+  const comp = !nueva && !futura && q.completar ? (() => { const ids = TEMAS_SESION && TEMAS_SESION.includes(FJ._para) ? TEMAS_SESION : (TEMAS_SESION = temasPendientes().map(x => x.id)); const i = ids.indexOf(FJ._para); return {i: i < 0 ? 0 : i, n: Math.max(ids.length, 1)}; })() : null;
+  pintar(`<form class="form${comp ? ' completando' : ''}" id="f-junta" novalidate style="--c:${cv(e.color)}">
+    <div class="form-cab"><button type="button" class="volver" data-action="volver" data-a="${comp ? '#/temas' : nueva ? (FJ.desdeProy ? '#/proyecto/' + FJ.desdeProy : '#/empresa/' + e.id) : '#/junta/' + FJ._para}">Cancelar</button><span class="tit">${asam ? (nueva ? (q.prox ? 'Programar asamblea' : 'Nueva asamblea') : 'Editar asamblea') : suelta || perio ? (nueva ? (q.prox ? 'Programar reunión' : 'Nueva reunión') : 'Editar reunión') : nueva ? (q.prox ? (enComite ? 'Programar comité' : 'Programar junta') : (enComite ? 'Nueva reunión de comité' : 'Nueva junta')) : (enComite ? 'Editar reunión de comité' : 'Editar junta')}</span><span class="hueco"></span></div>
     <p class="ayuda" style="margin:-8px 0 0">${esc(e.nombre)}</p>
+    ${comp ? `<div class="guia-temas">${I_LAPIZ}<span style="flex:1">Completando ${comp.i + 1} de ${comp.n}</span><button type="button" class="enlace-btn" data-action="temas-saltar">Saltar ›</button></div>` : ''}
     <div class="dos"><div class="campo"><label for="fj-fecha">Fecha</label><input class="input" id="fj-fecha" type="date" value="${esc(FJ.fecha)}" max="2100-12-31"></div>
       <div class="campo"><label for="fj-hora">Hora de inicio <span class="opc">(opcional)</span></label><input class="input" id="fj-hora" type="time" value="${esc(FJ.hora || '')}"></div></div>
     ${camposDuracion('fj', FJ)}
@@ -3852,7 +3937,7 @@ function vistaJuntaForm(id, q){
         ${FJ.fuente === 'persona' ? `<select class="input" id="fj-fuentep" aria-label="Quién le contó"><option value="">¿Quién le contó?</option>${[...gente, ...S.personas.filter(p => !gente.some(g => g.id === p.id)).sort((a,b) => compararTexto(a.nombre, b.nombre))].map(p => `<option value="${p.id}"${p.id === FJ.fuentePersonaId ? ' selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>` : ''}
         ${FJ.fuente === 'otro' ? `<input class="input" id="fj-fuentet" value="${esc(FJ.fuenteTexto)}" placeholder="Ej. Correo de la secretaria de la junta">` : ''}`}
     </fieldset>`}
-    <div class="campo"><label for="fj-temas">${futura ? 'Temas a tratar' : 'Temas tratados'} <span class="opc">(uno por línea)</span></label><textarea class="input" id="fj-temas" placeholder="Resultados a agosto&#10;Refinanciación de la deuda">${esc(FJ.temas)}</textarea>${barraIA('fj-temas', 'lista', FJ.temas)}</div>
+    <div class="campo${comp ? ' campo-faltan' : ''}" id="campo-temas"><label for="fj-temas">${futura ? 'Temas a tratar' : 'Temas tratados'} <span class="opc">(uno por línea)</span>${comp ? '<span class="faltan">Faltan temas</span>' : ''}</label><textarea class="input" id="fj-temas" placeholder="Resultados a agosto&#10;Refinanciación de la deuda">${esc(FJ.temas)}</textarea>${barraIA('fj-temas', 'lista', FJ.temas)}</div>
     ${futura ? '' : `<div class="campo"><label for="fj-decisiones">Decisiones <span class="opc">(una por línea)</span></label><textarea class="input" id="fj-decisiones" placeholder="Se aprueba explorar refinanciación con dos bancos">${esc(FJ.decisiones)}</textarea>${barraIA('fj-decisiones', 'lista', FJ.decisiones)}</div>
     ${(() => { const ya = nueva ? [] : notasJunta(FJ._para).sort(ordenNotas);
       return `<div class="campo"><label for="fj-nota">Mis notas <span class="opc">(${ya.length ? 'agregar otra' : 'opcional'})</span></label>
@@ -3862,7 +3947,8 @@ function vistaJuntaForm(id, q){
       ${FJ.acta === 'recibida' ? `<div class="campo"><label for="fj-actaf" style="font-size:13px;font-weight:400;color:var(--texto-2)">Recibida el</label><input class="input" id="fj-actaf" type="date" value="${esc(FJ.actaFecha)}"></div>` : ''}
       ${FJ.acta !== 'sin' ? `<div class="campo"><label for="fj-actad" style="font-size:13px;font-weight:400;color:var(--texto-2)">Dónde está (texto o enlace)</label><input class="input" id="fj-actad" value="${esc(FJ.actaDonde)}" placeholder="Ej. Teams › Grupo Andino › Actas 2026"></div>` : ''}
     </fieldset>`}`}
-    <div class="guardar-final"><button type="submit" class="btn-pri">Guardar</button>
+    <div class="guardar-final"><button type="submit" class="btn-pri">${comp ? (comp.i + 1 < comp.n ? 'Guardar y seguir ›' : 'Guardar') : 'Guardar'}</button>
+      ${comp ? '<button type="button" class="btn-sec" data-action="temas-sin">No hubo temas que anotar</button>' : ''}
       ${!nueva ? `<button type="button" class="btn-peligro" data-action="fj-borrar">Eliminar ${pal}</button>` : ''}</div>
   </form>`);
   const b = (s, k) => $(s)?.addEventListener('input', ev => FJ[k] = ev.target.value);
@@ -3888,6 +3974,7 @@ function vistaJuntaForm(id, q){
   $('#fj-invbusq').addEventListener('input', ev => { FJ.invBusq = ev.target.value; pintarInv(); });
   pintarInv();
   $('#f-junta').addEventListener('submit', ev => { ev.preventDefault(); guardarJunta(); });
+  if (comp && !FJ._focoTemas) { FJ._focoTemas = true; const t = $('#fj-temas'); setTimeout(() => { $('#campo-temas')?.scrollIntoView({block:'center'}); t?.focus({preventScroll:true}); try { t.setSelectionRange(t.value.length, t.value.length); } catch (_) {} }, 60); }
 }
 const reJunta = () => vistaJuntaForm(FJ._para === 'nueva' ? undefined : FJ._para, ruta().q);
 const lineas = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
@@ -3919,7 +4006,9 @@ async function guardarJunta(){
   const notaNueva = txtNota ? {id:uid(), creada:ahora(), fecha: r.fecha <= hoyISO() ? r.fecha : hoyISO(), ocasion: ocasionJunta(r), texto: txtNota, refTipo:'empresa', refId:r.empresaId,
     relacionadas: proyecto(r.proyectoId) ? [{tipo:'proyecto', id:r.proyectoId}] : [], hitoId:'', reunionId:r.id, editada:ahora()} : null;
   await lote({poner:{reuniones:[r], ...(nuevasP.length ? {personas:nuevasP} : {}), ...(notaNueva ? {notas:[notaNueva]} : {}), ...(habs || {})}});
+  const completando = !nueva && !futura && ruta().q.completar;
   FJ = null; aviso(futura ? `${capitalizar(palabraOrgano(r))} ${programadoOrgano(r)}` : 'Reunión guardada');
+  if (completando) return siguienteTemas(r.id);
   if (nueva) reemplazar('#/junta/' + r.id); else volver('#/junta/' + r.id);
 }
 async function unirNotasJunta(rid){
@@ -4493,6 +4582,8 @@ function vistaAjustes(id, q = {}){
   const general = tarjAj('indigo', 'tema', 'Apariencia', 'Claro, oscuro o igual que su celular', `<div class="ajuste">
       <div class="opc2" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group" aria-label="Apariencia">${[['sistema','Según el sistema'],['claro','Claro'],['oscuro','Oscuro']].map(([k,t]) => `<button type="button" class="opc-btn${tema === k ? ' sel' : ''}" data-action="tema" data-v="${k}" aria-pressed="${tema === k}">${t}</button>`).join('')}</div>
       <p>“Según el sistema” cambia solo, igual que su celular.</p></div>`)
+    + tarjAj('ambar', 'pluma', 'Temas por completar', 'Avisa de reuniones ya terminadas sin temas tratados', `<div class="ajuste">${controlesTemas()}
+      <p>Una reunión sale en el aviso del inicio cuando ya terminó (aunque sea de hoy), no marcó “No asistí” y sus temas tratados están vacíos, son más cortos que ese número de palabras o son solo la agenda escrita antes de la reunión.</p></div>`)
     + tarjAj('durazno', 'reloj', 'Próximas reuniones', 'Cuántos días muestra la línea del inicio', `<div class="ajuste">
       <div class="opc2" style="grid-template-columns:repeat(5,minmax(0,1fr))" role="group" aria-label="Días de la línea">${PROX_RANGOS.map(n => `<button type="button" class="opc-btn${n === rangoProx() ? ' sel' : ''}" data-action="aj-prox" data-n="${n}" aria-pressed="${n === rangoProx()}">${n}</button>`).join('')}</div>
       <p>Días que muestra la línea de Próximas reuniones. En el inicio se desliza a los lados para ver los siguientes.</p></div>`)
@@ -6295,6 +6386,12 @@ const ACCIONES = {
   'instr-restaurar': async b => { const k = b.dataset.k; AJ.mapaAbierto = !!$('#mapa-pers')?.open; await lote({poner:{ajustes:[{clave:INSTR[k].cfg, valor:''}, {clave:INSTR[k].fecha, valor:new Date().toISOString()}]}}); const t = $('#instr-' + k); if (t) t.value = INSTR[k].orig(); aviso(k === 'mapa' ? 'Instrucción original restaurada' : 'Volvió a la fija de Mentor'); rePintarAj(); },
   'red-probar': () => probarRedaccion(),
   'prox-tramo': b => moverProx(+b.dataset.d),
+  'temas-min': async b => { await setAjuste('temasMin', Math.min(30, Math.max(1, temasMin() + +b.dataset.d))); ruta().partes[0] === 'ajustes' ? rePintarAj() : render(); },
+  'temas-meses': async b => { await setAjuste('temasMeses', +b.dataset.v); ruta().partes[0] === 'ajustes' ? rePintarAj() : render(); },
+  'temas-saltar': () => siguienteTemas(FJ._para),
+  'temas-sin': async () => { const r = reunion(FJ._para); if (!r) return;
+    if ((FJ.temas || '').trim() && !await confirmar('Lo que escribió en esta reunión no se guarda.', {titulo:'¿No hubo temas que anotar?', si:'Sí, no hubo', no:'Seguir escribiendo'})) return;
+    await lote({poner:{reuniones:[{...r, sinTemas:true, editada:ahora()}]}}); aviso('Listo, no vuelve a salir'); siguienteTemas(r.id); },
   'prox-hoy': () => { PROX.anim = 'ant'; PROX.tramo = 0; const el = $('#prox'); if (el) el.outerHTML = seccionProximas(); },
   'prox-rango': () => hojaRangoProx(),
   'aj-prox': async b => { await cambiarRangoProx(+b.dataset.n); vistaAjustes(); },
