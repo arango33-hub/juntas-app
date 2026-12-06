@@ -735,7 +735,7 @@ mark.cmp-fuera{background:rgba(232,133,122,.32);color:inherit;border-radius:3px;
    NOMBRE VISIBLE DE LA APP — cambiarlo aquí cambia toda la interfaz.
    (La base de datos y la caché usan nombres internos que no cambian.)
    ===================================================================== */
-const APP = { nombre: 'Mentor', version: '3.54 · fase 3' };
+const APP = { nombre: 'Mentor', version: '3.55 · fase 3' };
 
 /* Internos: NO cambiar, los datos del celular dependen de ellos */
 const DB_NOMBRE = 'junta-app';
@@ -960,6 +960,8 @@ async function cargarTodo(){
 }
 /* Escribe varios cambios en una sola transacción y actualiza la copia en memoria */
 async function lote({poner={}, quitar={}, vaciar=[]}){
+  /* 3.55 · Si se guarda algo fuera del inicio, al volver a Entidades la búsqueda queda limpia y se ven las próximas reuniones */
+  if ((ruta().partes[0] || 'inicio') !== 'inicio') BUSQ_VIEJA = true;
   const nombres = [...new Set([...Object.keys(poner), ...Object.keys(quitar), ...vaciar])];
   if (!nombres.length) return;
   const t = db.transaction(nombres, 'readwrite');
@@ -1459,7 +1461,9 @@ async function olvidoPin(){
 /* =====================================================================
    PANTALLAS
    ===================================================================== */
-let FILTRO = 'todas', BUSQUEDA = '', BUSQ_PERSONAS = '', ARCH_VER = false;
+let FILTRO = 'todas', BUSQUEDA = '', BUSQ_PERSONAS = '', ARCH_VER = false, BUSQ_VIEJA = false;
+/* 3.55 · Tocar "Entidades" abajo borra la búsqueda */
+document.addEventListener('click', ev => { if (ev.target.closest?.('.nav a[href="#/inicio"]')) BUSQUEDA = ''; }, true);
 /* Resultados archivados: una línea pequeña que se abre con un toque */
 function bloqueArchivo(filas){
   if (!filas.length) return '';
@@ -2047,6 +2051,7 @@ function filaPersonaBusq(p, c){
     <span class="col"><span class="nom">${esc(p.nombre)}</span><span class="sub">${esc(sub)}</span></span>${I.chev}</a>`;
 }
 function vistaInicio(){
+  if (BUSQ_VIEJA) { BUSQUEDA = ''; BUSQ_VIEJA = false; }
   const act = empresasActivas(), nJ = act.filter(esJunta).length;
   const f = (k, txt, n) => `<button type="button" class="filtro${FILTRO===k ? ' act' : ''}" data-action="filtro" data-f="${k}" aria-pressed="${FILTRO===k}">${txt} · ${n}</button>`;
   pintar(`<div class="pagina con-nav">
