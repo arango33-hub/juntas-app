@@ -751,6 +751,8 @@ mark.cmp-fuera{background:rgba(232,133,122,.32);color:inherit;border-radius:3px;
 .as-et{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--texto-2)}
 .as-val{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
 .as-val > div{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;width:100%}
+.as-lugar{display:flex;align-items:center;gap:8px;width:100%}
+.as-lugar .input{flex:1;min-width:0}
 .as-val .enlace-btn{min-height:32px;font-size:14px;padding:0 2px}
 .as-nom{font-weight:600;font-size:15px}
 .as-sub{font-size:14px;color:var(--texto-2)}
@@ -791,7 +793,7 @@ mark.cmp-fuera{background:rgba(232,133,122,.32);color:inherit;border-radius:3px;
    NOMBRE VISIBLE DE LA APP — cambiarlo aquí cambia toda la interfaz.
    (La base de datos y la caché usan nombres internos que no cambian.)
    ===================================================================== */
-const APP = { nombre: 'Mentor', version: '3.56 · fase 3' };
+const APP = { nombre: 'Mentor', version: '3.57 · fase 3' };
 
 /* Internos: NO cambiar, los datos del celular dependen de ellos */
 const DB_NOMBRE = 'junta-app';
@@ -6227,7 +6229,7 @@ function accionPendiente(b){
 const ASIS_INSTR = `Usted es el asistente de Mentor, la app personal de una persona en Colombia que es miembro de varias juntas directivas. Recibe lo que la persona dijo o escribió y lo convierte en una acción para Mentor. Por ahora Mentor sabe hacer dos cosas: programar una reunión y crear una nota rápida.
 
 Responda únicamente con JSON válido, sin texto antes ni después y sin bloques de código, con una de estas tres formas:
-{"accion":"crear_reunion","entidad":"","clase":"junta","comite":"","tipo":"Ordinaria","asunto":"","fecha":"AAAA-MM-DD","hora":"HH:MM","duracion_min":0,"lugar":"","enlace":""}
+{"accion":"crear_reunion","entidad":"","clase":"junta","comite":"","tipo":"Ordinaria","asunto":"","fecha":"AAAA-MM-DD","hora":"HH:MM","duracion_min":0,"lugar":"","enlace":"","modo":""}
 {"accion":"crear_nota","texto":"","entidad":"","persona":""}
 {"accion":"no_se","pedido":""}
 
@@ -6241,7 +6243,9 @@ Reglas:
 - fecha: calcúlela a partir de <hoy>. "Mañana" es el día siguiente; "el jueves" o "el próximo jueves" es el jueves siguiente a hoy; "el 15" es el próximo día 15 que no haya pasado. Vacía si no dice fecha.
 - hora: en formato de 24 horas. Respete "de la mañana", "de la tarde" o "de la noche". Si no lo dice, de 7 a 11 son de la mañana y de 12 a 6 son de la tarde. Vacía si no dice hora.
 - duracion_min: en minutos, solo si dice cuánto dura o a qué hora termina; si no, 0.
-- lugar y enlace: solo si los dice; si no, vacíos.
+- lugar: dirección, sede, sala, club o ciudad, solo si la dice ("en la oficina de la 93", "en el Club El Nogal"); si no, vacío.
+- enlace: solo si dicta o pega un enlace; si no, vacío.
+- modo: cómo va a asistir la persona, solo si lo dice: "presencial" (presencial, en persona, voy allá), "virtual" (virtual, por Teams, Zoom o Meet, me conecto) o "mixto" (las dos, una parte de cada, híbrida). Si no lo dice, vacío.
 - crear_nota: en "texto" deje solo el contenido de la nota, sin la orden ("cree una nota que diga", "anote que", "nota rápida:"), con ortografía, tildes y puntuación correctas, sin cambiar el sentido y en la misma persona gramatical. "entidad" y "persona" solo si los nombra; la persona, con el nombre tal como lo dijo.
 - Si pide cualquier otra cosa (buscar, compromisos, recordatorios, varias reuniones a la vez, crear una entidad o un comité), responda "no_se" y en "pedido" diga en pocas palabras qué pidió, empezando con un verbo en infinitivo.`;
 
@@ -6310,7 +6314,7 @@ function asParsear(txt){
     const hm = /^(\d{1,2}):(\d{2})/.exec(s('hora')), hora = hm && +hm[1] < 24 && +hm[2] < 60 ? hm[1].padStart(2, '0') + ':' + hm[2] : '';
     const dur = Math.round(+o.duracion_min || 0);
     return {accion:'crear_reunion', entidad:s('entidad'), clase:['junta', 'comite', 'reunion', 'asamblea'].includes(o.clase) ? o.clase : 'junta', comite:s('comite'),
-      tipo:/extra/i.test(s('tipo')) ? 'Extraordinaria' : 'Ordinaria', asunto:s('asunto', 120), fecha:f, hora, dur:dur > 0 && dur <= 720 ? dur : 0, lugar:s('lugar'), enlace:s('enlace', 500)};
+      tipo:/extra/i.test(s('tipo')) ? 'Extraordinaria' : 'Ordinaria', asunto:s('asunto', 120), fecha:f, hora, dur:dur > 0 && dur <= 720 ? dur : 0, lugar:s('lugar'), enlace:s('enlace', 500), modo:['presencial', 'virtual', 'mixto'].includes(s('modo')) ? s('modo') : /h[ií]brid|ambas|las dos/i.test(s('modo')) ? 'mixto' : ''};
   }
   return {accion:'no_se', pedido:s('pedido')};
 }
@@ -6553,7 +6557,7 @@ function asFiltrarEntidades(t){
 
 /* ---------- Programar una reunión ---------- */
 function asPrepararReunion(r){
-  const R = {entidadDicha:r.entidad, clase:r.clase, tipo:r.tipo, fecha:r.fecha, hora:r.hora, dur:r.dur, lugarDicho:r.lugar, enlaceDicho:r.enlace,
+  const R = {entidadDicha:r.entidad, clase:r.clase, tipo:r.tipo, fecha:r.fecha, hora:r.hora, dur:r.dur, lugarDicho:r.lugar, lugarEditado:false, enlaceDicho:r.enlace, modo:r.modo || '',
     asunto:r.asunto, comiteDicho:r.comite, eid:'', gid:'', opcionesE:[], buscarE:'', eligiendoE:false, eligiendoG:false};
   const b = asBuscar(r.entidad, empresasActivas());
   if (b.item) R.eid = b.item.id; else R.opcionesE = b.opciones;
@@ -6578,7 +6582,7 @@ function asDatosReunion(R){
   const g = R.gid ? comite(R.gid) : null, asam = R.clase === 'asamblea', suelta = R.clase === 'reunion' && !g;
   const org = asam ? ASAM : R.clase === 'junta' ? '' : g ? g.id : null;          /* null: reunión suelta o comité sin escoger */
   const hab = org !== null && R.eid ? habitual(R.eid, org) : {lugar:'', enlace:''};
-  const lugar = (R.lugarDicho || hab.lugar || '').trim(), enlace = R.enlaceDicho ? limpiarEnlace(R.enlaceDicho) : hab.enlace || '';
+  const lugar = (R.lugarEditado ? R.lugarDicho : R.lugarDicho || hab.lugar || '').trim(), enlace = R.enlaceDicho ? limpiarEnlace(R.enlaceDicho) : hab.enlace || '';
   let dur = R.dur, durHab = false;
   if (!dur && R.hora) {
     const ult = org !== null && R.eid ? reunionesOrgano(R.eid, org).find(x => x.hora && x.horaFin) : null;
@@ -6588,8 +6592,17 @@ function asDatosReunion(R){
   const pasada = !!R.fecha && (R.fecha < hoyISO() || (R.fecha === hoyISO() && !!R.hora && R.hora <= ahoraHM));
   const mismoDia = R.eid && R.fecha ? juntasEntidad(R.eid).filter(x => x.fecha === R.fecha) : [];
   const repetida = org !== null ? mismoDia.find(x => !esSuelta(x) && organoId(x) === org) : null;
-  return {g, asam, suelta, org, lugar, enlace, lugarHab:!R.lugarDicho && !!hab.lugar, enlaceHab:!R.enlaceDicho && !!hab.enlace,
+  return {g, asam, suelta, org, lugar, enlace, lugarHab:!R.lugarEditado && !R.lugarDicho && !!hab.lugar, enlaceHab:!R.enlaceDicho && !!hab.enlace,
     dur, durHab, horaFin:R.hora ? sumarMin(R.hora, dur) : '', pasada, mismoDia, repetida};
+}
+/* Una sola línea: la modalidad que sale del lugar y el enlace, y cómo va a asistir (como en las tarjetas de próximas reuniones) */
+function asModalidadTexto(d, modo){
+  const m = d.lugar && d.enlace ? 'Híbrida' : d.lugar ? 'Presencial' : d.enlace ? 'Virtual' : '';
+  const va = {presencial:'presencial', virtual:'virtual', mixto:'presencial y virtual'}[modo] || '';
+  if (!m && !va) return 'Sin lugar ni enlace';
+  if (!va) return m;
+  if (!m || m.toLowerCase() === va) return 'Voy ' + va;
+  return m + ' · voy ' + va;
 }
 const asDurTexto = m => m === 90 ? '1½ h' : m % 60 === 0 ? (m / 60) + ' h' : m > 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m + ' min';
 function asFechaTexto(f){
@@ -6634,9 +6647,11 @@ function asTarjetaReunion(){
     const fecha = asFila('Fecha', R.fecha ? `<span class="as-nom">${esc(asFechaTexto(R.fecha))}</span>${et ? asTag(et) : ''}`
       : `<input class="input" id="as-fecha" type="date" aria-label="Fecha" value=""><span class="ayuda" style="margin:0">No dijo la fecha; escójala aquí.</span>`);
     const hora = asFila('Hora', R.hora ? `<span class="as-nom">${esc(rangoHora({hora:R.hora, horaFin:d.horaFin}))}</span><span class="as-sub">${asDurTexto(d.dur)}</span>${d.durHab ? asTag('Habitual') : ''}` : '<span class="as-sub">Sin hora</span>');
-    const donde = asFila('Dónde', d.lugar || d.enlace
-      ? `${d.lugar ? `<div><span class="as-nom">${esc(d.lugar)}</span>${d.lugarHab ? asTag('Habitual') : ''}</div>` : ''}${d.enlace ? `<div><span class="as-nom">${esc(plataforma(d.enlace) ? 'Enlace de ' + plataforma(d.enlace) : 'Enlace virtual')}</span>${d.enlaceHab ? asTag('Habitual') : ''}</div>` : ''}<span class="as-sub">${esc(modalidad({lugar:d.lugar, enlace:d.enlace}))}</span>`
-      : '<span class="as-sub">Sin lugar ni enlace</span>');
+    const modoChip = (v, t) => `<button type="button" class="chip${R.modo === v ? ' sel' : ''}" data-as="modo" data-v="${v}" aria-pressed="${R.modo === v}">${t}</button>`;
+    const donde = asFila('Dónde', `<div class="as-lugar"><input class="input" id="as-lugar" value="${esc(d.lugar)}" placeholder="Lugar (dirección, sede o sala)" autocomplete="off" aria-label="Lugar">${d.lugarHab ? asTag('Habitual') : ''}</div>
+        ${d.enlace ? `<div><span class="as-nom">${esc(plataforma(d.enlace) ? 'Enlace de ' + plataforma(d.enlace) : 'Enlace virtual')}</span>${d.enlaceHab ? asTag('Habitual') : ''}</div>` : ''}
+        <span class="as-sub" id="as-modalidad">${esc(asModalidadTexto(d, R.modo))}</span>`)
+      + asFila('¿Cómo va a asistir?', `<div class="chips">${modoChip('presencial', 'Presencial')}${modoChip('virtual', 'Virtual')}${modoChip('mixto', 'Ambas')}</div>`);
     const avisos = [];
     if (d.pasada) avisos.push(`<p class="as-aviso">${R.fecha === hoyISO() ? 'Esa hora ya pasó.' : 'Esa fecha ya pasó.'} Toque “Corregir” para cambiarla o registrar lo que pasó.</p>`);
     else if (d.repetida) avisos.push(`<p class="as-aviso">Ya está programada ${esc(palabraOrgano(d.repetida) === 'junta' ? 'la junta' : palabraOrgano(d.repetida) === 'asamblea' ? 'la asamblea' : nombreTipoJunta(d.repetida))} de ${esc(e.nombre)} ese día. <button type="button" class="enlace-btn" data-as="ver" data-id="${d.repetida.id}" style="padding:0">Verla</button></p>`);
@@ -6653,6 +6668,7 @@ function asTarjetaReunion(){
       'cambiar-g': () => { R.eligiendoG = true; asTarjetaReunion(); },
       comite: b => { R.gid = b.dataset.id; R.eligiendoG = false; R.comiteDicho = R.comiteDicho && asParecido(nombreCorto(R.comiteDicho), nombreCorto(comite(R.gid).nombre)) >= 80 ? R.comiteDicho : ''; asTarjetaReunion(); },
       tipo: b => { R.tipo = b.dataset.v; asTarjetaReunion(); },
+      modo: b => { R.modo = R.modo === b.dataset.v ? '' : b.dataset.v; asTarjetaReunion(); },
       ver: b => { cerrarHoja(); ir('#/junta/' + b.dataset.id); },
       corregir: () => asCorregirReunion(),
       programar: () => asProgramar(),
@@ -6660,6 +6676,7 @@ function asTarjetaReunion(){
     }, {
       'as-buscar-e': t => { R.buscarE = t.value; asFiltrarEntidades(t); },
       'as-asunto': t => { R.asunto = t.value; const b = $('[data-as="programar"]'); if (b) b.disabled = !asListaReunion(R, asDatosReunion(R)); },
+      'as-lugar': t => { R.lugarDicho = t.value; R.lugarEditado = true; const m = $('#as-modalidad'); if (m) m.textContent = asModalidadTexto(asDatosReunion(R), R.modo); const tg = t.parentNode.querySelector('.as-tag'); if (tg) tg.remove(); },
       'as-fecha': t => { if (t.value) { R.fecha = t.value; asTarjetaReunion(); } }
     });
 }
@@ -6678,7 +6695,7 @@ async function asProgramar(){
   const d = asDatosReunion(R);
   if (!asListaReunion(R, d)) return;
   const base = {id:uid(), creada:ahora(), empresaId:e.id, proyectoId:'', fecha:R.fecha, hora:R.hora || '', horaFin:R.hora ? d.horaFin : '', comite:'',
-    asisti:true, motivo:'', motivoDetalle:'', fuente:'', fuentePersonaId:'', fuenteTexto:'', temas:[], decisiones:[], acta:'sin', actaFecha:'', actaDonde:'', lugar:d.lugar, enlace:d.enlace, modo:''};
+    asisti:true, motivo:'', motivoDetalle:'', fuente:'', fuentePersonaId:'', fuenteTexto:'', temas:[], decisiones:[], acta:'sin', actaFecha:'', actaDonde:'', lugar:d.lugar, enlace:d.enlace, modo:R.modo || ''};
   let rec, habs = null;
   if (d.suelta) rec = {...base, clase:'suelta', asunto:capitalizar(R.asunto), comiteId:'', tipo:'', asistentes:[], invitados:[]};
   else {
@@ -6691,7 +6708,8 @@ async function asProgramar(){
   catch (err) { console.error(err); if (b) b.disabled = false; return aviso('No se pudo guardar. Intente de nuevo.'); }
   AS.guardo = true;
   pintarAs(`${asTitulo('Reunión programada')}<div class="tarjeta as-tarjeta as-listo"><span class="as-ok-grande">✓</span><span class="col"><span class="nom">${esc(e.nombre)} · ${esc(tituloReunion(rec))}</span>
-    <span class="sub">${esc(asFechaTexto(rec.fecha))}${rec.hora ? ' · ' + esc(rangoHora(rec)) : ''}</span></span></div>
+    <span class="sub">${esc(asFechaTexto(rec.fecha))}${rec.hora ? ' · ' + esc(rangoHora(rec)) : ''}</span>
+    <span class="sub">${esc([rec.lugar, asModalidadTexto(rec, rec.modo)].filter(x => x && x !== 'Sin lugar ni enlace').join(' · '))}</span></span></div>
     <p class="ayuda" style="margin:0">En la ficha puede agregarla a su calendario y anotar los temas a tratar.</p>
     <div class="hoja-botones"><button type="button" class="btn-sec" data-as="listo">Listo</button><button type="button" class="btn-pri" data-as="abrir">Abrir ficha</button></div>
     <button type="button" class="enlace-btn" data-as="otra">Pedir otra cosa</button>`, {
