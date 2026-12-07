@@ -378,6 +378,8 @@ a.func:hover{color:var(--texto);background:color-mix(in srgb,var(--acento-suave)
 .pin-borrar{height:64px;border-radius:32px;border:0;background:transparent;color:var(--pin-texto-2);display:flex;align-items:center;justify-content:center}
 .pin-entrar{margin-top:auto;display:block;width:100%;max-width:280px;text-align:center;padding:16px;border-radius:14px;background:var(--pin-acento);color:#18202B;font-weight:600;font-size:16px;border:0}
 .pin-pie{margin:0;font-size:13px;color:var(--pin-texto-2);text-align:center}
+.pin-bio{height:64px;border-radius:32px;border:0;background:transparent;color:var(--pin-acento);display:flex;align-items:center;justify-content:center}
+.pin-bio:active{filter:brightness(1.35)}
 .pin-ligero{margin-top:-28px;min-height:44px;border:0;background:none;color:var(--pin-acento);font-size:14px;text-decoration:underline}
 
 /* =====================================================================
@@ -793,7 +795,7 @@ mark.cmp-fuera{background:rgba(232,133,122,.32);color:inherit;border-radius:3px;
    NOMBRE VISIBLE DE LA APP — cambiarlo aquí cambia toda la interfaz.
    (La base de datos y la caché usan nombres internos que no cambian.)
    ===================================================================== */
-const APP = { nombre: 'Mentor', version: '3.57 · fase 3' };
+const APP = { nombre: 'Mentor', version: '3.58 · fase 3' };
 
 /* Internos: NO cambiar, los datos del celular dependen de ellos */
 const DB_NOMBRE = 'junta-app';
@@ -1428,13 +1430,14 @@ function bloquear({modo, cambiando=false}={}){
   bloqueada = true; cerrarHoja();
   app.hidden = true; app.innerHTML = '';
   Object.assign(P, {modo: modo || (S.cfg.pin ? 'entrar' : 'crear'), dig:'', primero:'', error:'', cambiando, ocupado:false});
+  Object.assign(BIO, {fallos:0, autoPend: P.modo === 'entrar' && !cambiando && bioActiva()});
   bloqueo.hidden = false;
   bloqueo.innerHTML = `<div class="pin">
     <div class="pin-cabeza"><div class="pin-logo">${estrella(30)}</div><h1 class="pin-nombre">${esc(APP.nombre)}</h1><p class="pin-instr" id="pin-instr"></p></div>
     <div class="pin-puntos" id="pin-puntos" role="img"></div>
     <div class="pin-teclado">
       ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" class="pin-tecla" data-action="pin-num" data-n="${n}">${n}</button>`).join('')}
-      <div></div><button type="button" class="pin-tecla" data-action="pin-num" data-n="0">0</button>
+      ${bioActiva() ? `<button type="button" class="pin-bio" id="pin-bio" data-action="pin-bio" aria-label="Entrar con ${esc(bioNombre())}">${bioIcono()}</button>` : '<div></div>'}<button type="button" class="pin-tecla" data-action="pin-num" data-n="0">0</button>
       <button type="button" class="pin-borrar" data-action="pin-borrar" aria-label="Borrar">${I.retroceso}</button>
     </div>
     <button type="button" class="pin-entrar" id="pin-entrar" data-action="pin-entrar"></button>
@@ -1442,6 +1445,7 @@ function bloquear({modo, cambiando=false}={}){
     <button type="button" class="pin-ligero" id="pin-ligero" hidden></button>
   </div>`;
   pinPintar();
+  if (BIO.autoPend && document.visibilityState === 'visible') setTimeout(() => bioEntrar(true), 350);
 }
 function pinPintar(){
   const instr = $('#pin-instr'); if (!instr) return;
@@ -1456,6 +1460,8 @@ function pinPintar(){
   if (P.cambiando) { lig.hidden = false; lig.textContent = 'Cancelar'; lig.dataset.action = 'pin-cancelar'; }
   else if (P.modo==='entrar' && P.mostrarOlvido) { lig.hidden = false; lig.textContent = '¿Olvidó su PIN?'; lig.dataset.action = 'pin-olvido'; }
   else lig.hidden = true;
+  const bio = $('#pin-bio');
+  if (bio) bio.style.visibility = (P.modo === 'entrar' && !P.cambiando && BIO.fallos < BIO_MAX) ? '' : 'hidden';
 }
 function pinTecla(n){
   if (P.ocupado || P.dig.length >= 4 || Date.now() < P.espera) return;
@@ -1514,6 +1520,115 @@ async function olvidoPin(){
     await lote({vaciar:[...TABLAS, 'ajustes']});
     cerrarHoja(); location.reload();
   });
+}
+
+/* =====================================================================
+   3.58 · ENTRAR CON HUELLA (o Face ID, Touch ID, Windows Hello)
+   Usa WebAuthn con el autenticador del propio equipo: el sistema muestra su
+   ventana con la biometría que tenga activada (una página web no puede
+   exigir solo huella). Sin servidor: Mentor guarda solo el identificador de
+   la llave en el ajuste `bio`, que es de este equipo y no va en los
+   respaldos. El PIN sigue siendo la entrada de respaldo.
+   ===================================================================== */
+const BIO = {fallos:0, ocupado:false, autoPend:false};
+const BIO_MAX = 3;                                                          /* toques fallidos antes de dejar solo el PIN */
+const bioNombre = () => {
+  const ua = navigator.userAgent;
+  if (esIOS()) return 'Face ID o Touch ID';
+  if (/Android/i.test(ua)) return 'huella';
+  if (/Windows/i.test(ua)) return 'Windows Hello';
+  if (/Macintosh/i.test(ua)) return 'Touch ID';
+  return 'biometría';
+};
+const bioIcono = () => esIOS()
+  ? svg('<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>', 30)
+  : svg('<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>', 30);
+const bioActiva = () => !!(S.cfg.bio && S.cfg.bio.id && window.PublicKeyCredential);
+const bioPosible = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+async function bioDisponible(){
+  try { return bioPosible() && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (_) { return false; }
+}
+const azar = n => crypto.getRandomValues(new Uint8Array(n));
+const mismosBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+/* Crea la llave en el equipo. Se llama directo desde un toque (iPhone lo exige). */
+async function bioRegistrar(){
+  const cred = await navigator.credentials.create({publicKey:{
+    rp: {name: APP.nombre},
+    user: {id: azar(16), name: APP.nombre, displayName: `${APP.nombre} · ${esMovil() ? 'este celular' : 'este equipo'}`},
+    challenge: azar(32),
+    pubKeyCredParams: [{type:'public-key', alg:-7}, {type:'public-key', alg:-257}],
+    authenticatorSelection: {authenticatorAttachment:'platform', userVerification:'required', residentKey:'discouraged', requireResidentKey:false},
+    timeout: 60000, attestation: 'none'
+  }});
+  if (!cred) throw new Error('El equipo no entregó la llave');
+  await setAjuste('bio', {id: b64(new Uint8Array(cred.rawId)), nombre: bioNombre(), fecha: hoyISO()});
+}
+/* Pide la biometría y revisa que la respuesta sea de esta llave, de este reto y con la persona verificada */
+async function bioVerificar(){
+  const reto = azar(32), id = deb64(S.cfg.bio.id);
+  const a = await navigator.credentials.get({publicKey:{challenge: reto, allowCredentials: [{type:'public-key', id, transports:['internal']}], userVerification:'required', timeout:60000}});
+  if (!a || !mismosBytes(new Uint8Array(a.rawId), id)) return false;
+  const cd = JSON.parse(new TextDecoder().decode(a.response.clientDataJSON));
+  if (cd.type !== 'webauthn.get' || cd.challenge !== b64url(reto) || cd.origin !== location.origin) return false;
+  const ad = new Uint8Array(a.response.authenticatorData);
+  return ad.length > 32 && (ad[32] & 0x05) === 0x05;                          /* presencia (UP) y verificación (UV) */
+}
+async function bioEntrar(auto = false){
+  if (auto) { if (!BIO.autoPend) return; BIO.autoPend = false; }
+  if (!bioActiva() || BIO.ocupado || !bloqueada || P.modo !== 'entrar' || P.cambiando || BIO.fallos >= BIO_MAX) return;
+  BIO.ocupado = true;
+  let ok = false;
+  try { ok = await bioVerificar(); } catch (_) { ok = false; }
+  BIO.ocupado = false;
+  if (!bloqueada) return;
+  if (ok) { BIO.fallos = 0; P.fallos = 0; P.dig = ''; P.error = ''; desbloquear(); return; }
+  if (!auto) BIO.fallos++;                                                    /* el intento automático al abrir no cuenta (en iPhone puede necesitar un toque) */
+  pinPintar();
+}
+function bioActivar(){
+  const eq = esMovil() ? 'celular' : 'equipo', nom = bioNombre();
+  const v = abrirHoja(`<h2 class="hoja-titulo">Entrar con ${esc(nom)}</h2>
+    <p class="hoja-texto">Para activarla, escriba su PIN de Mentor.</p>
+    <input class="input" id="bio-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" autofocus aria-label="PIN">
+    <p class="hoja-error" id="bio-err" hidden></p>
+    <div class="hoja-botones"><button type="button" class="btn-sec" data-r="0">Cancelar</button><button type="button" class="btn-pri" data-r="1">Continuar</button></div>`);
+  const err = t => { const e = $('#bio-err', v); e.textContent = t; e.hidden = !t; };
+  $('[data-r="0"]', v).addEventListener('click', () => cerrarHoja());
+  const seguir = async () => {
+    const pin = $('#bio-pin', v).value.trim();
+    if (!/^\d{4}$/.test(pin)) { err('Escriba los 4 dígitos.'); return; }
+    if (!(await verificarPin(pin))) { err('PIN incorrecto.'); $('#bio-pin', v).value = ''; return; }
+    if (!(await bioDisponible())) {
+      cerrarHoja();
+      mensaje(`Este ${eq} no tiene lista la ${nom === 'huella' ? 'huella' : 'biometría'} para Mentor. Revise en los ajustes del ${eq} que el bloqueo de pantalla tenga huella (o cara) activada y vuelva a intentarlo.`, 'No se pudo activar');
+      return;
+    }
+    $('.hoja', v).innerHTML = `<h2 class="hoja-titulo">Entrar con ${esc(nom)}</h2>
+      <p class="hoja-texto">Toque Activar y siga lo que le pida el ${eq}. Mentor guarda solo una llave para reconocer este ${eq}; su huella nunca sale del ${eq}.</p>
+      <p class="hoja-error" id="bio-err" hidden></p>
+      <div class="hoja-botones"><button type="button" class="btn-sec" data-r="0">Cancelar</button><button type="button" class="btn-pri" data-r="2">Activar</button></div>`;
+    $('[data-r="0"]', v).addEventListener('click', () => cerrarHoja());
+    $('[data-r="2"]', v).addEventListener('click', async ev => {
+      const btn = ev.currentTarget; btn.disabled = true;
+      try { await bioRegistrar(); cerrarHoja(); aviso(`Listo. La próxima vez puede entrar con ${nom}.`); if (location.hash.startsWith('#/ajustes')) render(); }
+      catch (e) {
+        btn.disabled = false;
+        err(e && e.name === 'NotAllowedError' ? 'Se canceló o no se reconoció. Toque Activar para intentarlo otra vez.'
+          : e && e.name === 'InvalidStateError' ? `Este ${eq} ya tenía una llave de Mentor. Bórrela en el administrador de contraseñas y vuelva a intentarlo.`
+          : `No se pudo activar (${(e && (e.name || e.message)) || e}).`);
+      }
+    });
+  };
+  $('[data-r="1"]', v).addEventListener('click', seguir);
+  $('#bio-pin', v).addEventListener('keydown', e => { if (e.key === 'Enter') seguir(); });
+}
+async function bioDesactivar(){
+  if (!bioActiva()) return;
+  if (!(await confirmar(`Mentor dejará de pedir ${bioNombre()} en este ${esMovil() ? 'celular' : 'equipo'} y solo pedirá el PIN.`, {titulo:'Desactivar', si:'Desactivar'}))) return;
+  const id = S.cfg.bio.id;
+  try { if (PublicKeyCredential.signalUnknownCredential) await PublicKeyCredential.signalUnknownCredential({rpId: location.hostname, credentialId: b64url(deb64(id))}); } catch (_) {}
+  await lote({quitar:{ajustes:['bio']}});
+  aviso('Listo. Mentor pedirá solo el PIN.');
 }
 
 /* =====================================================================
@@ -4650,9 +4765,12 @@ function vistaAjustes(id, q = {}){
     + tarjAj('durazno', 'reloj', 'Próximas reuniones', 'Cuántos días muestra la línea del inicio', `<div class="ajuste">
       <div class="opc2" style="grid-template-columns:repeat(5,minmax(0,1fr))" role="group" aria-label="Días de la línea">${PROX_RANGOS.map(n => `<button type="button" class="opc-btn${n === rangoProx() ? ' sel' : ''}" data-action="aj-prox" data-n="${n}" aria-pressed="${n === rangoProx()}">${n}</button>`).join('')}</div>
       <p>Días que muestra la línea de Próximas reuniones. En el inicio se desliza a los lados para ver los siguientes.</p></div>`)
-    + tarjAj('coral', 'candado', 'Seguridad', 'Su PIN protege la entrada a Mentor', `<div class="ajuste">
+    + tarjAj('coral', 'candado', 'Seguridad', bioActiva() ? `Su PIN y ${['huella','biometría'].includes(bioNombre()) ? 'su ' + bioNombre() : bioNombre()} protegen la entrada a Mentor` : 'Su PIN protege la entrada a Mentor', `<div class="ajuste">
       <p>La app pide el PIN al abrirse y se bloquea sola después de ${BLOQUEO_MIN} minutos en segundo plano.</p>
-      <button type="button" class="btn-sec" data-action="cambiar-pin">Cambiar PIN</button></div>`)
+      <button type="button" class="btn-sec" data-action="cambiar-pin">Cambiar PIN</button></div>
+      ${bioPosible() ? `<div class="ajuste"><span class="leyenda">Entrar con ${esc(bioNombre())}</span>
+      <div class="opc2" role="group" aria-label="Entrar con ${esc(bioNombre())}">${[[1,'Sí'],[0,'No']].map(([n,t]) => `<button type="button" class="opc-btn${(bioActiva() ? 1 : 0) === n ? ' sel' : ''}" data-action="aj-bio" data-v="${n}" aria-pressed="${(bioActiva() ? 1 : 0) === n}">${t}</button>`).join('')}</div>
+      <p>${bioActiva() ? `Activada el ${fechaMedia(S.cfg.bio.fecha)}. ` : ''}Al abrir Mentor, el ${esMovil() ? 'celular' : 'equipo'} le pide ${esIOS() ? 'Face ID o Touch ID' : 'la huella (o lo que tenga activado para desbloquearlo)'}. Si la cancela o falla, entra con el PIN. Vale solo en este ${esMovil() ? 'celular' : 'equipo'} y no va en los respaldos.</p></div>` : ''}`)
     + tarjAj('azul', 'estrella', 'Acerca de Mentor', `Versión ${esc(APP.version)} · ${esInstalada() ? 'Instalada como app' : 'Abierta en el navegador'}`, `<div class="ajuste">
       ${HAY_VERSION ? '<p>Ya descargó una versión nueva. Tóquela para usarla (le pedirá el PIN).</p><button type="button" class="btn-pri" data-action="actualizar-app">Actualizar a la versión nueva</button>' : '<p>Mentor revisa sola si hay versión nueva al abrirse y cada 30 minutos. También puede revisar ahora.</p><button type="button" class="btn-sec" data-action="buscar-version">Buscar versión nueva</button>'}</div>`);
   const datos = tarjetaNube()
@@ -4731,7 +4849,7 @@ async function exportar(){
    Lo que sube es el mismo archivo cifrado del respaldo manual, con la contraseña del usuario.
    ===================================================================== */
 const AJ_NUBE = ['nube', 'nubeLlave', 'nubeCambio'];                       /* ajustes de este celular: no van en los respaldos */
-const AJ_NO_EXPORTAR = ['pin', 'ultimoRespaldo', 'iaClaves', 'dictadosPendientes', ...AJ_NUBE];
+const AJ_NO_EXPORTAR = ['pin', 'bio', 'ultimoRespaldo', 'iaClaves', 'dictadosPendientes', ...AJ_NUBE];   /* 3.58 · 'bio': la llave de la huella es de este equipo */
 const AJ_CONSERVAR = AJ_NO_EXPORTAR;                                         /* lo que se conserva al importar un respaldo */
 const DBX = {
   auth: 'https://www.dropbox.com/oauth2/authorize',
@@ -6817,6 +6935,8 @@ const ACCIONES = {
   'pin-borrar': () => pinBorrar(),
   'pin-entrar': () => pinEnviar(),
   'pin-olvido': () => olvidoPin(),
+  'pin-bio': () => bioEntrar(false),
+  'aj-bio': async b => { if (b.dataset.v === '1') { if (!bioActiva()) bioActivar(); } else { await bioDesactivar(); render(); } },
   'pin-cancelar': () => desbloquear(),
   'cambiar-pin': () => bloquear({modo:'actual', cambiando:true}),
   filtro: b => { FILTRO = b.dataset.f; vistaInicio(); },
@@ -7173,6 +7293,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { ocultaDesde = Date.now(); if (FN) guardarBorrador(true); }
   else if (!bloqueada && ocultaDesde && Date.now() - ocultaDesde > BLOQUEO_MIN * 60000) bloquear();
   if (!document.hidden && !bloqueada) nubeAlAbrir();
+  if (!document.hidden && bloqueada && BIO.autoPend) setTimeout(() => bioEntrar(true), 350);   /* 3.58 */
   /* 3.46 · Al volver a Mentor: si otra ventana guardó algo, o cambió el día ("En N días", "Hoy"), se repinta */
   if (!document.hidden && !bloqueada && (DATOS_VIEJOS || (DIA_PINTADO && DIA_PINTADO !== hoyISO()))) refrescarDatos();
 });
